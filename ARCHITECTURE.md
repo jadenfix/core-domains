@@ -44,7 +44,52 @@ Talent operations become a set of reusable services with shared control surfaces
 - immutable audit log for every state transition
 - deterministic IDs and idempotent write APIs
 
-## 4) Proposed service decomposition
+## 4) Domain modules, control planes, and routing
+
+Routing is explicit by control plane to keep nuance local while preserving cross-domain consistency.
+
+### 4.1 Control planes
+
+- `control-plane/core` handles mutable business entities and normal CRUD:
+  - candidates, jobs, interviews, contracts, payments, dashboards.
+- `control-plane/policy` validates policy and compliance before write commit:
+  - compliance, matching fairness, annotation access rules, audit triggers.
+- `control-plane/quality` handles labeling and adjudication operations:
+  - annotations/evals, judge escalation, calibration, disagreement handling.
+- `control-plane/ops` handles incident response and manual interventions:
+  - queue replays, dead-letter drains, account actions, emergency stops.
+
+### 4.2 Module routing policy
+
+- `core-api` receives the request and maps by resource + action to a module + control plane.
+- Module owns lifecycle and state transitions for its resource family.
+- Control plane owns pre-check policy and post-commit controls.
+- Cross-cutting services consume events only through stable domain contracts.
+
+### 4.3 Routing matrix
+
+| Domain | `core` | `policy` | `quality` | `ops` |
+|---|---|---|---|---|
+| candidates | Profile lifecycle, identity links | Consent checks, legal exclusions | Labeling quality signals, reviewer tags | Split/merge assistance, remediation |
+| jobs | Posting lifecycle, requirements DSL, states | Policy-based gating | Skill taxonomy annotation, rubric feedback | Publishing incidents, SLA alerts |
+| matching | Match creation, states, score snapshots | Fairness constraints, forbidden-group filters | Judge overrides, adjudication feedback | Match replay, rollback windows |
+| interviews | Workflow execution and outcome state | Compliance hold and mandatory witness constraints | Rubric scoring consistency, evidence-quality tags | Requeueing and escalation for missing evidence |
+| contracts | Templates, signature state | Legal/compliance policy gates | Clarity review labels, clause quality metrics | Disputes and rollback audits |
+| payments | Billing lifecycle, invoices, entitlements | Risk and fraud policy, KYC checks | Fraud-model and anomaly review labels | Chargeback workflows and incident lockouts |
+| compliance | Policy authoring and rule execution | Policy evaluation engine and enforcement | Evidence tagging, exception rationale | Policy hotfixes and audit replay |
+| annotations/evals | Label task lifecycle and adjudication state | Access policy and PII redaction checks | Core labeling engines and inter-rater agreement | Queue health and backfill/remediation runs |
+| dashboards | Metric and workspace state | Access policy and tenant scope enforcement | Quality signal surfaces for labeling programs | Incident controls and manual freeze states |
+
+### 4.4 Cross-domain dependency routing
+
+- `matching` consumes candidate/job events and writes `match_completed` and `match_rationale` events.
+- `interviews` emits `interview_evidence_created` and `interview_outcome_recorded` for matching, contracts, and dashboards.
+- `contracts` emits `contract_signed` and entitlement events consumed by payments and dashboards.
+- `annotations/evals` emits quality tags to matching, jobs, and interviews.
+- `compliance` subscribes to all domains and emits `policy_denied` / `policy_hold` events.
+- `ops` has bounded override pathways with `admin_override` events mirrored into immutable audit streams.
+
+## 5) Proposed service decomposition
 
 ### 4.1 Edge API
 
@@ -75,7 +120,7 @@ Talent operations become a set of reusable services with shared control surfaces
 - `compliance-engine` evaluates all sensitive actions before commit.
 - `ops-service` owns manual overrides, queue health, and incident state.
 
-## 5) Data architecture
+## 6) Data architecture
 
 ### 5.1 Operational DB
 
@@ -99,7 +144,7 @@ Talent operations become a set of reusable services with shared control surfaces
   - candidate_created, job_published, match_completed, contract_signed,
     payment_captured, annotation_done.
 
-## 6) UX posture (us-friendly first)
+## 7) UX posture (us-friendly first)
 
 - one-screen workflows for recruiters and labelers
 - instant next-item prefetch for annotation tasks
@@ -107,7 +152,7 @@ Talent operations become a set of reusable services with shared control surfaces
 - recruiter workflows with guided job steps and copy-safe validation
 - transparent quality loop: users can see if they are on pace and where errors happen
 
-## 7) First integrations to ecosystem
+## 8) First integrations to ecosystem
 
 - shared authentication from ecosystem auth server
 - optional OTLP ingestion of agent workflow traces as annotation context
